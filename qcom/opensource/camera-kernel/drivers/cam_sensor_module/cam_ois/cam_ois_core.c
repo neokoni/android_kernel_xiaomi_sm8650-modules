@@ -1172,6 +1172,11 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 	struct cam_control             *ioctl_ctrl = NULL;
 	struct cam_config_dev_cmd       dev_config;
 	struct i2c_settings_array      *i2c_reg_settings = NULL;
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+	struct i2c_settings_array      postinit = {
+		.list_head = LIST_HEAD_INIT(postinit.list_head),
+	};
+#endif
 	struct cam_cmd_buf_desc        *cmd_desc = NULL;
 	uintptr_t                       generic_pkt_addr;
 	size_t                          pkt_len;
@@ -1353,6 +1358,16 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 					"fw init parsing failed: %d", rc);
 					break;
 				}
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+			} else if (!postinit.is_settings_valid) {
+				postinit.is_settings_valid = 1;
+				rc = cam_sensor_i2c_command_parser(
+					&o_ctrl->io_master_info, &postinit,
+					&cmd_desc[i], 1, NULL);
+				if (rc < 0)
+					CAM_ERR(CAM_OIS,
+						"post init parsing failed: %d", rc);
+#endif
 			}
 			break;
 			}
@@ -1448,6 +1463,23 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 			}
 		}
 
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+		if (postinit.is_settings_valid) {
+			rc = cam_ois_apply_settings(o_ctrl, &postinit);
+			if (rc == -EAGAIN &&
+			    o_ctrl->io_master_info.master_type == CCI_MASTER) {
+				usleep_range(1000, 1010);
+				rc = cam_ois_apply_settings(o_ctrl, &postinit);
+			}
+			if (rc) {
+				CAM_ERR(CAM_OIS, "%s post-init failed: %d",
+					o_ctrl->ois_name, rc);
+				goto pwr_dwn;
+			}
+			CAM_INFO(CAM_OIS, "%s applied post-init settings",
+				o_ctrl->ois_name);
+		}
+#endif
 		o_ctrl->cam_ois_state = CAM_OIS_CONFIG;
 
 		rc = delete_request(&o_ctrl->i2c_fwinit_data);
@@ -1669,6 +1701,10 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 pwr_dwn:
 	cam_ois_power_down(o_ctrl);
 end:
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+	if (postinit.is_settings_valid)
+		delete_request(&postinit);
+#endif
 	cam_common_mem_free(csl_packet);
 put_ref:
 	cam_mem_put_cpu_buf(dev_config.packet_handle);
