@@ -117,7 +117,7 @@ struct cam_ois_ctrl_t {
 	struct i2c_settings_array i2c_time_data;
 	enum msm_camera_device_type_t ois_device_type;
 	enum cam_ois_state cam_ois_state;
-	char ois_name[32];
+	char ois_name[MAX_OIS_NAME_SIZE];
 	uint8_t ois_fw_flag;
 	uint8_t is_ois_calib;
 	struct cam_ois_opcode opcode;

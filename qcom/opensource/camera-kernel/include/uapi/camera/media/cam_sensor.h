@@ -13,7 +13,11 @@
 
 #define CAM_SENSOR_PROBE_CMD      (CAM_COMMON_OPCODE_MAX + 1)
 #define CAM_FLASH_MAX_LED_TRIGGERS 2
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+#define MAX_OIS_NAME_SIZE 64
+#else
 #define MAX_OIS_NAME_SIZE 32
+#endif
 #define MAX_OIS_FW_COUNT  2
 #define CAM_CSIPHY_SECURE_MODE_ENABLED 1
 #define CAM_SENSOR_NAME_MAX_SIZE 32
@@ -400,6 +404,15 @@ struct cam_ois_opcode {
 	__u32 coeff;
 	__u32 pheripheral;
 	__u32 memory;
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+	__u32 fw_version;
+	__u8 fw_addr_type;
+	__u8 is_addr_increase;
+	__u8 customized_ois_flag;
+	__u8 is_littleendian_op;
+	__u32 fw_addr;
+	__u8 fw_mem_store;
+#endif
 } __attribute__((packed));
 
 /**

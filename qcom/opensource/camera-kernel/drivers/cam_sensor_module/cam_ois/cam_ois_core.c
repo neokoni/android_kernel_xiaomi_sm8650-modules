@@ -393,8 +393,8 @@ static int cam_ois_slaveInfo_pkt_parser(struct cam_ois_ctrl_t *o_ctrl,
 			ois_info->slave_addr >> 1;
 		o_ctrl->ois_fw_flag = ois_info->ois_fw_flag;
 		o_ctrl->is_ois_calib = ois_info->is_ois_calib;
-		memcpy(o_ctrl->ois_name, ois_info->ois_name, OIS_NAME_LEN);
-		o_ctrl->ois_name[OIS_NAME_LEN - 1] = '\0';
+		memcpy(o_ctrl->ois_name, ois_info->ois_name, sizeof(o_ctrl->ois_name));
+		o_ctrl->ois_name[sizeof(o_ctrl->ois_name) - 1] = '\0';
 		o_ctrl->io_master_info.cci_client->retries = 3;
 		o_ctrl->io_master_info.cci_client->id_map = 0;
 		memcpy(&(o_ctrl->opcode), &(ois_info->opcode),
@@ -731,6 +731,78 @@ static int cam_ois_fw_info_pkt_parser(struct cam_ois_ctrl_t *o_ctrl,
 	return rc;
 }
 
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+#define HOUJI_OIS_FW_CHUNK_SIZE 256
+
+static int cam_ois_write_fw(struct cam_ois_ctrl_t *o_ctrl, const char *suffix,
+			   u32 addr)
+{
+	struct cam_sensor_i2c_reg_setting setting = {
+		.addr_type = o_ctrl->opcode.fw_addr_type,
+		.data_type = CAMERA_SENSOR_I2C_TYPE_BYTE,
+	};
+	char name[MAX_OIS_NAME_SIZE + sizeof(".coeff")];
+	const struct firmware *fw;
+	size_t offset, i;
+	int rc;
+
+	snprintf(name, sizeof(name), "%s.%s", o_ctrl->ois_name, suffix);
+	rc = request_firmware(&fw, name, o_ctrl->soc_info.dev);
+	if (rc) {
+		CAM_ERR(CAM_OIS, "Failed to locate %s: %d", name, rc);
+		return rc;
+	}
+
+	setting.reg_setting = kcalloc(HOUJI_OIS_FW_CHUNK_SIZE,
+				      sizeof(*setting.reg_setting), GFP_KERNEL);
+	if (!setting.reg_setting) {
+		rc = -ENOMEM;
+		goto release_fw;
+	}
+
+	for (offset = 0; offset < fw->size; offset += setting.size) {
+		setting.size = min_t(size_t, HOUJI_OIS_FW_CHUNK_SIZE, fw->size - offset);
+		for (i = 0; i < setting.size; i++) {
+			setting.reg_setting[i].reg_addr = addr;
+			setting.reg_setting[i].reg_data = fw->data[offset + i];
+		}
+
+		rc = camera_io_dev_write_continuous(&o_ctrl->io_master_info,
+				&setting, CAM_SENSOR_I2C_WRITE_BURST);
+		if (rc < 0) {
+			CAM_ERR(CAM_OIS, "Write %s at firmware offset %zu: %d",
+				name, offset, rc);
+			break;
+		}
+
+		if (o_ctrl->opcode.is_addr_increase)
+			addr += HOUJI_OIS_FW_CHUNK_SIZE;
+	}
+
+	if (!rc)
+		CAM_INFO(CAM_OIS, "Downloaded %s (%zu bytes)", name, fw->size);
+
+	kfree(setting.reg_setting);
+release_fw:
+	release_firmware(fw);
+	return rc;
+}
+
+static int cam_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
+{
+	int rc;
+
+	rc = cam_ois_write_fw(o_ctrl, "prog", o_ctrl->opcode.prog);
+	if (rc)
+		return rc;
+
+	rc = cam_ois_write_fw(o_ctrl, "coeff", o_ctrl->opcode.coeff);
+	if (rc)
+		return rc;
+
+	return cam_ois_write_fw(o_ctrl, "mem", o_ctrl->opcode.memory);
+}
+#else
 static int cam_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
 {
 	uint16_t                           total_bytes = 0;
@@ -852,6 +924,7 @@ release_firmware:
 	release_firmware(fw);
 	return rc;
 }
+#endif
 
 static int write_ois_fw(uint8_t *fw_data, enum cam_endianness_type endianness,
 	struct cam_cmd_ois_fw_param *fw_param, struct camera_io_master io_master_info,
