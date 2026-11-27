@@ -215,6 +215,58 @@ static int32_t cam_actuator_i2c_modes_util(
 	return rc;
 }
 
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+#define HOUJI_PARKLENS_MAX_STEPS 10
+#define HOUJI_PARKLENS_DELAY_MS 10
+
+static int cam_actuator_park_lens(struct cam_actuator_ctrl_t *a_ctrl,
+				struct cam_cmd_buf_desc *cmd_desc)
+{
+	struct i2c_settings_array settings = { .is_settings_valid = 1 };
+	struct i2c_settings_list *step;
+	unsigned int count = 0;
+	u32 delay;
+	int rc;
+
+	INIT_LIST_HEAD(&settings.list_head);
+	rc = cam_sensor_i2c_command_parser(&a_ctrl->io_master_info,
+					   &settings, cmd_desc, 1, NULL);
+	if (rc)
+		goto out;
+
+	if (list_empty(&settings.list_head)) {
+		rc = -EINVAL;
+		goto out;
+	}
+
+	/*
+	 * Finish the bounded lens retreat before CAM_RELEASE_DEV can turn off
+	 * its supplies. The actuator ioctl already holds actuator_mutex.
+	 */
+	list_for_each_entry(step, &settings.list_head, list) {
+		if (count == HOUJI_PARKLENS_MAX_STEPS)
+			break;
+
+		delay = step->i2c_settings.delay;
+		if (delay <= HOUJI_PARKLENS_DELAY_MS || delay >= 100)
+			delay = HOUJI_PARKLENS_DELAY_MS;
+
+		step->i2c_settings.delay = 0;
+		rc = cam_actuator_i2c_modes_util(&a_ctrl->io_master_info, step);
+		if (rc < 0)
+			goto out;
+
+		usleep_range(delay * 1000, (delay + 1) * 1000);
+		count++;
+	}
+
+	CAM_INFO(CAM_ACTUATOR, "Parked lens in %u steps", count);
+out:
+	delete_request(&settings);
+	return rc;
+}
+#endif
+
 int32_t cam_actuator_slaveInfo_pkt_parser(struct cam_actuator_ctrl_t *a_ctrl,
 	uint32_t *cmd_buf, size_t len)
 {
@@ -794,6 +846,22 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 		}
 		break;
 		}
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+	case CAM_ACTUATOR_PACKET_OPCODE_PARKLENS:
+		if (a_ctrl->cam_act_state < CAM_ACTUATOR_CONFIG ||
+		    csl_packet->num_cmd_buf != 1) {
+			rc = -EINVAL;
+			goto end;
+		}
+
+		offset = (uint32_t *)&csl_packet->payload;
+		offset += csl_packet->cmd_buf_offset / sizeof(*offset);
+		cmd_desc = (struct cam_cmd_buf_desc *)offset;
+		rc = cam_packet_util_validate_cmd_desc(cmd_desc);
+		if (!rc)
+			rc = cam_actuator_park_lens(a_ctrl, cmd_desc);
+		break;
+#endif
 	default:
 		CAM_ERR(CAM_ACTUATOR, "Wrong Opcode: %d",
 			csl_packet->header.op_code & 0xFFFFFF);
