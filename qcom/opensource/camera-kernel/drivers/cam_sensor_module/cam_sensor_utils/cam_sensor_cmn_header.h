@@ -258,6 +258,7 @@ struct i2c_data_settings {
 	struct i2c_settings_array streamon_settings;
 	struct i2c_settings_array streamoff_settings;
 	struct i2c_settings_array read_settings;
+	struct i2c_settings_array write_settings;
 	struct i2c_settings_array *per_frame;
 	struct i2c_settings_array *frame_skip;
 	struct i2c_settings_array *bubble_update;

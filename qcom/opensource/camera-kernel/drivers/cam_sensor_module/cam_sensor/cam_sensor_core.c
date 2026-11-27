@@ -116,6 +116,8 @@ static void cam_sensor_release_per_frame_resource(
 	struct i2c_settings_array *i2c_set = NULL;
 	int i, rc;
 
+	delete_request(&s_ctrl->i2c_data.write_settings);
+
 	if (s_ctrl->i2c_data.per_frame != NULL) {
 		for (i = 0; i < MAX_PER_FRAME_ARRAY; i++) {
 			i2c_set = &(s_ctrl->i2c_data.per_frame[i]);
@@ -453,6 +455,28 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 			csl_packet->header.request_id);
 		break;
 	}
+	case CAM_SENSOR_PACKET_OPCODE_SENSOR_WRITE: {
+		if (s_ctrl->sensor_state == CAM_SENSOR_INIT ||
+		    s_ctrl->sensor_state == CAM_SENSOR_ACQUIRE ||
+		    !csl_packet->num_cmd_buf) {
+			rc = -EINVAL;
+			goto end;
+		}
+
+		/*
+		 * Xiaomi's sensor ABI applies the previously staged write
+		 * when the next WRITE packet arrives.
+		 */
+		i2c_reg_settings = &i2c_data->write_settings;
+		if (i2c_reg_settings->is_settings_valid == 1) {
+			rc = cam_sensor_apply_settings(s_ctrl, 0,
+				CAM_SENSOR_PACKET_OPCODE_SENSOR_WRITE);
+			delete_request(i2c_reg_settings);
+			if (rc < 0)
+				goto end;
+		}
+		break;
+	}
 	case CAM_SENSOR_PACKET_OPCODE_SENSOR_NOP: {
 		if ((s_ctrl->sensor_state == CAM_SENSOR_INIT) ||
 			(s_ctrl->sensor_state == CAM_SENSOR_ACQUIRE)) {
@@ -485,13 +509,25 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 	cmd_desc = (struct cam_cmd_buf_desc *)(offset);
 	cmd_buf_type = cmd_desc->meta_data;
 
+	if (i2c_reg_settings == &i2c_data->write_settings &&
+	    cmd_buf_type != CAM_SENSOR_PACKET_I2C_COMMANDS) {
+		rc = -EINVAL;
+		goto end;
+	}
+
 	switch (cmd_buf_type) {
 	case CAM_SENSOR_PACKET_I2C_COMMANDS:
 		rc = cam_sensor_i2c_command_parser(&s_ctrl->io_master_info,
 				i2c_reg_settings, cmd_desc, 1, io_cfg);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR, "Fail parsing I2C Pkt: %d", rc);
+			if (i2c_reg_settings == &i2c_data->write_settings)
+				delete_request(i2c_reg_settings);
 			goto end;
+		}
+		if (i2c_reg_settings == &i2c_data->write_settings) {
+			i2c_reg_settings->request_id = 0;
+			i2c_reg_settings->is_settings_valid = 1;
 		}
 		break;
 	case CAM_SENSOR_PACKET_GENERIC_BLOB:
@@ -1826,6 +1862,10 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 		case CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_LOCK: {
 			i2c_set = &s_ctrl->i2c_data.reg_bank_lock_settings;
+			break;
+		}
+		case CAM_SENSOR_PACKET_OPCODE_SENSOR_WRITE: {
+			i2c_set = &s_ctrl->i2c_data.write_settings;
 			break;
 		}
 		case CAM_SENSOR_PACKET_OPCODE_SENSOR_UPDATE:
