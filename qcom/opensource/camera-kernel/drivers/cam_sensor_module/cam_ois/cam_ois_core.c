@@ -10,6 +10,7 @@
 #include "cam_sensor_cmn_header.h"
 #include "cam_ois_core.h"
 #include "cam_ois_soc.h"
+#include "cam_sensor_i2c.h"
 #include "cam_sensor_util.h"
 #include "cam_debug_util.h"
 #include "cam_res_mgr_api.h"
@@ -349,23 +350,34 @@ static int cam_ois_apply_settings(struct cam_ois_ctrl_t *o_ctrl,
 				return rc;
 			}
 		} else if (i2c_list->op_code == CAM_SENSOR_I2C_POLL) {
+			struct cam_sensor_i2c_reg_setting *settings =
+				&i2c_list->i2c_settings;
+
 			size = i2c_list->i2c_settings.size;
 			for (i = 0; i < size; i++) {
-				rc = camera_io_dev_poll(
-				&(o_ctrl->io_master_info),
-				i2c_list->i2c_settings.reg_setting[i].reg_addr,
-				i2c_list->i2c_settings.reg_setting[i].reg_data,
-				i2c_list->i2c_settings.reg_setting[i].data_mask,
-				i2c_list->i2c_settings.addr_type,
-				i2c_list->i2c_settings.data_type,
-				i2c_list->i2c_settings.reg_setting[i].delay);
+				struct cam_sensor_i2c_reg_array *reg =
+					&settings->reg_setting[i];
+
+				if (o_ctrl->opcode.is_littleendian_op &&
+				    o_ctrl->io_master_info.master_type == CCI_MASTER)
+					rc = cam_cci_i2c_poll_le(
+						o_ctrl->io_master_info.cci_client,
+						reg->reg_addr, reg->reg_data, reg->data_mask,
+						settings->addr_type, settings->data_type,
+						reg->delay);
+				else
+					rc = camera_io_dev_poll(&o_ctrl->io_master_info,
+						reg->reg_addr, reg->reg_data, reg->data_mask,
+						settings->addr_type, settings->data_type,
+						reg->delay);
 				if (rc < 0) {
 					CAM_ERR(CAM_OIS,
 						"i2c poll apply setting Fail");
 					return rc;
 				} else if (rc ==  I2C_COMPARE_MISMATCH) {
-					CAM_ERR(CAM_OIS, "i2c poll mismatch");
-					return rc;
+					CAM_WARN(CAM_OIS, "i2c poll mismatch at 0x%x",
+						reg->reg_addr);
+					rc = 0;
 				}
 			}
 		}

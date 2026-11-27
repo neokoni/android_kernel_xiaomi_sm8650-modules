@@ -94,6 +94,11 @@ int32_t cam_sensor_cci_i2c_util(struct cam_sensor_cci_client *cci_client,
  *
  * This API implements CCI based I2C poll
  */
+int32_t cam_cci_i2c_poll_le(struct cam_sensor_cci_client *client,
+	u32 addr, u32 data, u32 data_mask,
+	enum camera_sensor_i2c_type addr_type,
+	enum camera_sensor_i2c_type data_type, u32 delay_ms);
+
 int32_t cam_cci_i2c_poll(struct cam_sensor_cci_client *client,
 	uint32_t addr, uint16_t data, uint16_t data_mask,
 	enum camera_sensor_i2c_type data_type,

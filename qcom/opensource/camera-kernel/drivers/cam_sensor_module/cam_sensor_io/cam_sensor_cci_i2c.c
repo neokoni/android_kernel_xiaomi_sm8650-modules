@@ -8,11 +8,11 @@
 #include "cam_sensor_i2c.h"
 #include "cam_cci_dev.h"
 
-int32_t cam_cci_i2c_read(struct cam_sensor_cci_client *cci_client,
+static int32_t cam_cci_i2c_read_ordered(struct cam_sensor_cci_client *cci_client,
 	uint32_t addr, uint32_t *data,
 	enum camera_sensor_i2c_type addr_type,
 	enum camera_sensor_i2c_type data_type,
-	bool is_probing)
+	bool is_probing, bool little_endian)
 {
 	int32_t rc = -EINVAL;
 	unsigned char buf[CAMERA_SENSOR_I2C_TYPE_DWORD];
@@ -43,6 +43,19 @@ int32_t cam_cci_i2c_read(struct cam_sensor_cci_client *cci_client,
 	}
 
 	rc = cci_ctrl.status;
+	if (rc < 0)
+		return rc;
+
+	if (little_endian) {
+		u32 value = 0;
+		unsigned int i;
+
+		for (i = 0; i < data_type; i++)
+			value |= (u32)buf[i] << (8 * i);
+		*data = value;
+		return rc;
+	}
+
 	if (data_type == CAMERA_SENSOR_I2C_TYPE_BYTE)
 		*data = buf[0];
 	else if (data_type == CAMERA_SENSOR_I2C_TYPE_WORD)
@@ -54,6 +67,16 @@ int32_t cam_cci_i2c_read(struct cam_sensor_cci_client *cci_client,
 			buf[2] << 8 | buf[3];
 
 	return rc;
+}
+
+int32_t cam_cci_i2c_read(struct cam_sensor_cci_client *cci_client,
+	uint32_t addr, uint32_t *data,
+	enum camera_sensor_i2c_type addr_type,
+	enum camera_sensor_i2c_type data_type,
+	bool is_probing)
+{
+	return cam_cci_i2c_read_ordered(cci_client, addr, data, addr_type,
+		data_type, is_probing, false);
 }
 
 int32_t cam_camera_cci_i2c_read_seq(struct cam_sensor_cci_client *cci_client,
@@ -229,6 +252,30 @@ int32_t cam_cci_i2c_poll(struct cam_sensor_cci_client *client,
 		CAM_ERR(CAM_SENSOR, "poll failed rc=%d", rc);
 
 	return rc;
+}
+
+int32_t cam_cci_i2c_poll_le(struct cam_sensor_cci_client *client,
+	u32 addr, u32 data, u32 data_mask,
+	enum camera_sensor_i2c_type addr_type,
+	enum camera_sensor_i2c_type data_type, u32 delay_ms)
+{
+	int rc;
+	u32 i, value;
+
+	if (!client || !delay_ms || delay_ms > 3 * MAX_POLL_DELAY_MS)
+		return -EINVAL;
+
+	for (i = 0; i < delay_ms; i++) {
+		rc = cam_cci_i2c_read_ordered(client, addr, &value, addr_type,
+			data_type, false, true);
+		if (rc < 0)
+			return rc;
+		if ((value & ~data_mask) == data)
+			return I2C_COMPARE_MATCH;
+		usleep_range(1000, 1010);
+	}
+
+	return I2C_COMPARE_MISMATCH;
 }
 
 int32_t cam_sensor_cci_i2c_util(struct cam_sensor_cci_client *cci_client,
