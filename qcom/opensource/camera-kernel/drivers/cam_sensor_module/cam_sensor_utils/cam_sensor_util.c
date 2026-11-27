@@ -1274,6 +1274,33 @@ int32_t msm_camera_fill_vreg_params(
 			if (j == num_vreg)
 				power_setting[i].seq_val = INVALID_VREG;
 			break;
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+		case SENSOR_BOB:
+		case SENSOR_BOB2:
+		case SENSOR_CUSTOM_REG3: {
+			static const char * const supply_names[] = {
+				[SENSOR_BOB - SENSOR_BOB] = "cam_bob",
+				[SENSOR_BOB2 - SENSOR_BOB] = "cam_bob2",
+				[SENSOR_CUSTOM_REG3 - SENSOR_BOB] = "cam_v_custom3",
+			};
+			const char *name =
+				supply_names[power_setting[i].seq_type - SENSOR_BOB];
+
+			power_setting[i].seq_val = INVALID_VREG;
+			for (j = 0; j < num_vreg; j++) {
+				if (strcmp(soc_info->rgltr_name[j], name))
+					continue;
+
+				power_setting[i].seq_val = j;
+				power_setting[i].valid_config = VALIDATE_VOLTAGE(
+					soc_info->rgltr_min_volt[j],
+					soc_info->rgltr_max_volt[j],
+					power_setting[i].config_val);
+				break;
+			}
+			break;
+		}
+#endif
 		default:
 			break;
 		}
@@ -2263,6 +2290,11 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 		case SENSOR_VAF_PWDM:
 		case SENSOR_CUSTOM_REG1:
 		case SENSOR_CUSTOM_REG2:
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+		case SENSOR_BOB:
+		case SENSOR_BOB2:
+		case SENSOR_CUSTOM_REG3:
+#endif
 			if (power_setting->seq_val == INVALID_VREG)
 				break;
 
@@ -2389,6 +2421,11 @@ power_up_failed:
 		case SENSOR_VAF_PWDM:
 		case SENSOR_CUSTOM_REG1:
 		case SENSOR_CUSTOM_REG2:
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+		case SENSOR_BOB:
+		case SENSOR_BOB2:
+		case SENSOR_CUSTOM_REG3:
+#endif
 			if (power_setting->seq_val < num_vreg) {
 				CAM_DBG(CAM_SENSOR_UTIL, "Disable Regulator");
 				vreg_idx = power_setting->seq_val;
@@ -2547,6 +2584,11 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 		case SENSOR_VAF_PWDM:
 		case SENSOR_CUSTOM_REG1:
 		case SENSOR_CUSTOM_REG2:
+#ifdef CONFIG_TARGET_PRODUCT_HOUJI
+		case SENSOR_BOB:
+		case SENSOR_BOB2:
+		case SENSOR_CUSTOM_REG3:
+#endif
 			if (pd->seq_val == INVALID_VREG)
 				break;
 
