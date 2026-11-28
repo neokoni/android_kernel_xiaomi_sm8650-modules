@@ -4,6 +4,7 @@ endif
 
 ifeq ($(CONFIG_TARGET_PRODUCT_HOUJI), y)
 	include $(src)/config/houji.conf
+	CFLAGS_syna_tcm2_testing.o += -DCONFIG_TARGET_PRODUCT_HOUJI
 endif
 
 ifeq (1, $(strip $(CONFIG_TOUCH_FACTORY_SELECT)))
