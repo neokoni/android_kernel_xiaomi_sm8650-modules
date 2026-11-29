@@ -584,6 +584,10 @@ static int syna_dev_create_input_device(struct syna_tcm *tcm)
 	struct input_dev *input_dev = register_xiaomi_input_dev(TOUCH_ID,
 		xiaomi_get_x_resolution() * xiaomi_get_super_resolution_factor() - 1,
 		xiaomi_get_y_resolution() * xiaomi_get_super_resolution_factor() - 1, SYNA_PRI);
+
+	if (!input_dev)
+		return -ENODEV;
+
 	input_set_drvdata(input_dev, tcm);
 	tcm->input_dev_params.max_x = tcm_dev->max_x;
 	tcm->input_dev_params.max_y = tcm_dev->max_y;
@@ -660,11 +664,6 @@ static int syna_dev_create_input_device(struct syna_tcm *tcm)
 	}
 #endif
 	tcm->input_dev = input_dev;
-	if (!input_dev) {
-		LOGE("Fail to register input device\n");
-		return -ENODEV;
-	}
-
 	return 0;
 }
 
@@ -747,31 +746,9 @@ static int syna_dev_set_up_input_device(struct syna_tcm *tcm)
 {
 	int retval = 0;
 
-	if (IS_NOT_APP_FW_MODE(tcm->tcm_dev->dev_mode)) {
-		LOGN("Application firmware not running, current mode: %02x, still register input device\n",
-			tcm->tcm_dev->dev_mode);
-	}
-
-	syna_dev_free_input_events(tcm);
-
 	syna_pal_mutex_lock(&tcm->tp_event_mutex);
-	/*
-	retval = syna_dev_check_input_params(tcm);
-	if (retval == 0)
-		goto exit;
-
-	if (tcm->input_dev != NULL)
-		syna_dev_release_input_device(tcm);
-	*/
-
-	/* ensure input device will be registered */
-	retval = syna_dev_create_input_device(tcm);
-	if (retval < 0) {
-		LOGE("Fail to create input device\n");
-		goto exit;
-	}
-
-exit:
+	if (!tcm->input_dev)
+		retval = syna_dev_create_input_device(tcm);
 	syna_pal_mutex_unlock(&tcm->tp_event_mutex);
 
 	return retval;
@@ -1100,15 +1077,13 @@ void syna_dev_reflash_startup(struct syna_tcm *tcm, bool force_reflash)
 		goto exit;
 	}
 
-exit:
-	/* ensure the settings of input device
-	 * if needed, re-create a new input device
-	 */
+	syna_dev_free_input_events(tcm);
 	retval = syna_dev_set_up_input_device(tcm);
 	if (retval < 0) {
 		LOGE("Fail to register input device\n");
 	}
 
+exit:
 	fw_image = NULL;
 
 	if (fw_entry) {
@@ -1760,16 +1735,12 @@ static int syna_dev_connect(struct syna_tcm *tcm)
 			syna_tcm_switch_fw_mode(tcm_dev,
 					MODE_BOOTLOADER,
 					FW_MODE_SWITCH_DELAY_MS);
-		} else {
-			/* allocate and register to input device subsystem */
-			/*
-			only register input device in syna_dev_reflash_startup
+		} else if (IS_ENABLED(CONFIG_TARGET_PRODUCT_HOUJI)) {
 			retval = syna_dev_set_up_input_device(tcm);
 			if (retval < 0) {
 				LOGE("Fail to set up input device\n");
-				goto err_setup_input_dev;
+				goto err_detect_dev;
 			}
-			*/
 		}
 
 		break;
