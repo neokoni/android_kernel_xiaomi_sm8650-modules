@@ -484,6 +484,47 @@ exit:
 static struct kobj_attribute kobj_attr_pwr =
 	__ATTR(power_state, 0220, NULL, syna_sysfs_pwr_store);
 
+#if IS_ENABLED(CONFIG_TARGET_PRODUCT_HOUJI)
+static ssize_t high_touch_polling_rate_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
+{
+	struct syna_tcm *tcm = dev_get_drvdata(kobj_to_dev(kobj->parent));
+
+	guard(mutex)(&tcm->report_rate_lock);
+	return sysfs_emit(buf, "%d\n", tcm->report_rate == 240);
+}
+
+static ssize_t high_touch_polling_rate_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
+{
+	struct syna_tcm *tcm = dev_get_drvdata(kobj_to_dev(kobj->parent));
+	bool enabled;
+	int rate;
+	int retval;
+
+	retval = kstrtobool(buf, &enabled);
+	if (retval)
+		return retval;
+
+	rate = enabled ? 240 : 120;
+	guard(mutex)(&tcm->report_rate_lock);
+	if (tcm->pwr_state == PWR_ON && !tcm->slept_in_early_suspend) {
+		if (ATOMIC_GET(tcm->tcm_dev->firmware_flashing))
+			return -EBUSY;
+
+		retval = syna_tcm_set_report_rate(tcm, rate);
+		if (retval < 0)
+			return retval;
+	}
+	tcm->report_rate = rate;
+
+	return count;
+}
+
+static struct kobj_attribute kobj_attr_high_touch_polling_rate =
+	__ATTR_RW(high_touch_polling_rate);
+#endif
+
 /**
  * declaration of sysfs attributes
  */
@@ -492,6 +533,9 @@ static struct attribute *attrs[] = {
 	&kobj_attr_irq_en.attr,
 	&kobj_attr_reset.attr,
 	&kobj_attr_pwr.attr,
+#if IS_ENABLED(CONFIG_TARGET_PRODUCT_HOUJI)
+	&kobj_attr_high_touch_polling_rate.attr,
+#endif
 	NULL,
 };
 

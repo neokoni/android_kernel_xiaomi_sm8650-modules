@@ -1104,49 +1104,36 @@ static void syna_set_ic_mode(enum set_ic_mode_enum mode, int *value)
 	}
 }
 
-static void syna_set_report_rate(int value)
+int syna_tcm_set_report_rate(struct syna_tcm *tcm_hcd, int value)
 {
-	unsigned char out_buf[3] = {0x07, 0x78, 0x00};
+	const unsigned char report_rate_subcommand = 0x07;
+	unsigned char out_buf[3];
 	int retval;
-	struct syna_tcm *tcm_hcd = tcm;
 
-	if (!tcm_hcd) {
-		LOGE("%s tcm_hcd is null\n", __func__);
-		return;
-	}
-	if (tcm_hcd->pwr_state != PWR_ON) {
-		LOGE("Touch is in not in PWR_ON mode, don't need to set report rate\n");
-		return;
-	}
+	if (!tcm_hcd || tcm_hcd->pwr_state != PWR_ON)
+		return -EAGAIN;
+
 	switch (value) {
 	case 60:
-		out_buf[1] = 0x3C;
-		break;
 	case 68:
-		out_buf[1] = 0x44;
-		break;
 	case 120:
-		out_buf[1] = 0x78;
-		break;
 	case 135:
-		out_buf[1] = 0x87;
-		break;
 	case 240:
-		out_buf[1] = 0xF0;
-		break;
 	case 300:
-		out_buf[1] = 0x2c;
-		out_buf[2] = 0x01;
 		break;
 	default:
-		break;
+		value = 120;
 	}
+	out_buf[0] = report_rate_subcommand;
+	out_buf[1] = value & 0xff;
+	out_buf[2] = value >> 8;
 	retval = syna_tcm_set_touch_multi_function(tcm_hcd->tcm_dev, out_buf, sizeof(out_buf));
-	if (retval < 0) {
+	if (retval < 0)
 		LOGE("%s Failed to write command %s\n", __func__, STR(CMD_MultiFunction));
-	} else {
-		LOGI("%s ok\n", __func__);
-	}
+	else
+		LOGI("Touch report rate set to %d Hz\n", value);
+
+	return retval;
 }
 
 #ifdef CONFIG_TOUCH_FACTORY_BUILD
@@ -1483,7 +1470,7 @@ static void syna_tcm_set_cur_value(int mode, int *value)
 	}
 
 	if (mode == DATA_MODE_55) {
-		syna_set_report_rate(value[0]);
+		syna_tcm_set_report_rate(tcm_hcd, value[0]);
 		if (tcm_hcd->pwr_state == PWR_ON && tcm_hcd->hw_if->ops_enable_irq)
 			tcm_hcd->hw_if->ops_enable_irq(tcm_hcd->hw_if, true);
 		return;

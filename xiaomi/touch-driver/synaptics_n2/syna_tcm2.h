@@ -475,7 +475,8 @@ struct syna_tcm {
 	int palm_enable_status;
 	bool fod_finger;
 	int charger_connected;
-	int report_rate_mode;
+	struct mutex report_rate_lock;
+	int report_rate;
 	unsigned int gesture_type;
 #ifdef TOUCH_THP_SUPPORT
 	bool enable_touch_raw;
@@ -526,6 +527,7 @@ const char *xiaomi_get_firmware_image_name(void);
 const char *xiaomi_get_test_limit_name(void);
 void syna_xiaomi_touch_probe(struct syna_tcm *syna_tcm);
 void syna_xiaomi_touch_remove(struct syna_tcm *syna_tcm);
+int syna_tcm_set_report_rate(struct syna_tcm *tcm, int rate);
 int syna_tcm_report_thp_frame(struct syna_tcm *tcm_hcd, s64 irq_start_time);
 int syna_tcm_set_gesture_type(struct syna_tcm *tcm, u8 val);
 int xiaomi_get_super_resolution_factor(void);
@@ -545,4 +547,3 @@ void syna_touch_fod_up_event(struct syna_tcm *tcm);
 
 
 #endif /* end of _SYNAPTICS_TCM2_DRIVER_H_ */
-

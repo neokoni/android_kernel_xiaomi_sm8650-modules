@@ -1247,6 +1247,8 @@ static int syna_dev_resume(struct device *dev)
 #ifdef POWER_ALIVE_AT_SUSPEND
 	int time;
 #endif
+	guard(mutex)(&tcm->report_rate_lock);
+
 	pct = &tcm->hw_if->bdata_pct;
 	/* exit directly if device isn't in suspend state */
 
@@ -1359,6 +1361,9 @@ static int syna_dev_resume(struct device *dev)
 	if (tcm->enable_touch_raw == 0)
 		syna_tcm_enable_touch_raw(0);
 #endif
+	if (tcm->report_rate)
+		syna_tcm_set_report_rate(tcm, tcm->report_rate);
+
 	retval = 0;
 	LOGI("Device resumed (pwr_state:%d)\n", tcm->pwr_state);
 
@@ -1389,6 +1394,8 @@ static int syna_dev_suspend(struct device *dev)
 	struct syna_hw_interface *hw_if = tcm->hw_if;
 	struct syna_hw_pct_data *pct;
 	bool irq_disabled = true;
+
+	guard(mutex)(&tcm->report_rate_lock);
 
 	pct = &tcm->hw_if->bdata_pct;
 	/* exit directly if device is already in suspend state */
@@ -1491,6 +1498,8 @@ static int syna_dev_early_suspend(struct device *dev)
 {
 	int retval;
 	struct syna_tcm *tcm = dev_get_drvdata(dev);
+
+	guard(mutex)(&tcm->report_rate_lock);
 
 	/* exit directly if device is already in suspend state */
 	if (tcm->pwr_state != PWR_ON)
@@ -1881,6 +1890,7 @@ static int syna_dev_probe(struct platform_device *pdev)
 	syna_tcm_buf_init(&tcm->event_data);
 
 	syna_pal_mutex_alloc(&tcm->tp_event_mutex);
+	mutex_init(&tcm->report_rate_lock);
 
 #ifdef USE_CUSTOM_TOUCH_REPORT_CONFIG
 	tcm->has_custom_tp_config = true;
@@ -2181,4 +2191,3 @@ module_exit(syna_dev_module_exit);
 MODULE_AUTHOR("Synaptics, Inc.");
 MODULE_DESCRIPTION("Synaptics TCM Touch Driver");
 MODULE_LICENSE("GPL v2");
-
